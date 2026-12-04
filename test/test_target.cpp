@@ -251,6 +251,23 @@ TEST_CASE("trajectory") {
         CHECK_FALSE( output.trajectory.get_first_time_at_position(6, 0.0) );
     }
 
+    SUBCASE("first-time-at-velocity") {
+        CHECK( output.trajectory.get_first_time_at_velocity(0, 0.0).value() == doctest::Approx(0.0) );
+        CHECK( output.trajectory.get_first_time_at_velocity(0, 0.1).value() == doctest::Approx(0.4472135955) );
+        CHECK( output.trajectory.get_first_time_at_velocity(0, 0.1, 2.5).value() == doctest::Approx(3.5527864045) );
+        CHECK( output.trajectory.get_first_time_at_velocity(0, 0.0, 0.1).value() == doctest::Approx(4.0) );
+        CHECK( output.trajectory.get_first_time_at_velocity(1, -0.5).value() == doctest::Approx(1.1776670383) );
+        CHECK( output.trajectory.get_first_time_at_velocity(1, 0.0, 1.0).value() == doctest::Approx(3.2254033308) );
+        CHECK( output.trajectory.get_first_time_at_velocity(1, 0.3).value() == doctest::Approx(4.0) );
+        CHECK( output.trajectory.get_first_time_at_velocity(2, 0.5).value() == doctest::Approx(1.0) );
+        CHECK( output.trajectory.get_first_time_at_velocity(2, 1.0).value() == doctest::Approx(2.0) );
+
+        CHECK_FALSE( output.trajectory.get_first_time_at_velocity(0, 0.5) );
+        CHECK_FALSE( output.trajectory.get_first_time_at_velocity(1, -1.0) );
+        CHECK_FALSE( output.trajectory.get_first_time_at_velocity(2, 1.0, 2.5) );
+        CHECK_FALSE( output.trajectory.get_first_time_at_velocity(6, 0.0) );
+    }
+
     input.current_position = {0.0, -2.0, 0.0};
     input.current_velocity = {0.0, 0.0, 0.0};
     input.current_acceleration = {0.0, 0.0, 0.0};
@@ -296,6 +313,112 @@ TEST_CASE("trajectory") {
     CHECK( independent_min_durations[0] == doctest::Approx(output.trajectory.get_duration()) );
     CHECK( independent_min_durations[1] == doctest::Approx(0.0) );
     CHECK( independent_min_durations[2] == doctest::Approx(0.0) );
+}
+
+TEST_CASE("first-time-at-velocity") {
+    SUBCASE("cruise") {
+        RuckigThrow<1> ruckig;
+        InputParameter<1> input;
+        input.current_position = {0.0};
+        input.target_position = {10.0};
+        input.max_velocity = {1.0};
+        input.max_acceleration = {1.0};
+        input.max_jerk = {1.0};
+
+        Trajectory<1> traj;
+        CHECK( ruckig.calculate(input, traj) == Result::Working );
+
+        CHECK( traj.get_first_time_at_velocity(0, 0.5).value() == doctest::Approx(1.0) );
+        CHECK( traj.get_first_time_at_velocity(0, 1.0).value() == doctest::Approx(2.0) );
+        CHECK( traj.get_first_time_at_velocity(0, 1.0, 4.0).value() == doctest::Approx(4.0) );
+        CHECK( traj.get_first_time_at_velocity(0, 0.0, 1.0).value() == doctest::Approx(traj.get_duration()) );
+        CHECK_FALSE( traj.get_first_time_at_velocity(0, 1.5) );
+    }
+
+    SUBCASE("brake") {
+        RuckigThrow<1> ruckig;
+        InputParameter<1> input;
+        input.current_position = {0.0};
+        input.current_velocity = {2.0};
+        input.target_position = {5.0};
+        input.max_velocity = {1.0};
+        input.max_acceleration = {1.0};
+        input.max_jerk = {1.0};
+
+        Trajectory<1> traj;
+        CHECK( ruckig.calculate(input, traj) == Result::Working );
+
+        CHECK( traj.get_first_time_at_velocity(0, 2.0).value() == doctest::Approx(0.0) );
+        CHECK( traj.get_first_time_at_velocity(0, 1.5).value() == doctest::Approx(1.0) );
+        CHECK( traj.get_first_time_at_velocity(0, 1.0).value() == doctest::Approx(1.5) );
+        CHECK( traj.get_first_time_at_velocity(0, 0.5).value() == doctest::Approx(2.5) );
+        CHECK( traj.get_first_time_at_velocity(0, 0.0).value() == doctest::Approx(traj.get_duration()) );
+    }
+
+    SUBCASE("random") {
+        constexpr size_t DOFs {3};
+        RuckigThrow<DOFs> ruckig;
+        InputParameter<DOFs> input;
+        Trajectory<DOFs> traj;
+
+        Randomizer<DOFs, decltype(position_dist)> p { position_dist, seed + 20 };
+        Randomizer<DOFs, decltype(dynamic_dist)> d { dynamic_dist, seed + 21 };
+        Randomizer<DOFs, decltype(limit_dist)> l { limit_dist, seed + 22 };
+        std::default_random_engine gen {static_cast<unsigned int>(seed + 23)};
+        std::uniform_real_distribution<double> unit_dist {0.0, 1.0};
+
+        for (size_t i = 0; i < 1024; ++i) {
+            p.fill(input.current_position);
+            d.fill_or_zero(input.current_velocity, 0.9);
+            d.fill_or_zero(input.current_acceleration, 0.8);
+            p.fill(input.target_position);
+            d.fill_or_zero(input.target_velocity, 0.7);
+            l.fill(input.max_velocity, input.target_velocity);
+            l.fill(input.max_acceleration);
+            l.fill(input.max_jerk);
+
+            if (!ruckig.validate_input<false>(input) || ruckig.calculate(input, traj) != Result::Working) {
+                continue;
+            }
+
+            for (size_t dof = 0; dof < DOFs; ++dof) {
+                const double t_query = unit_dist(gen) * traj.get_duration();
+                const double t_after = unit_dist(gen) * t_query;
+
+                std::array<double, DOFs> new_position, new_velocity, new_acceleration;
+                traj.at_time(t_query, new_position, new_velocity, new_acceleration);
+                const double v_query = new_velocity[dof];
+
+                const auto time = traj.get_first_time_at_velocity(dof, v_query, t_after);
+                REQUIRE( time.has_value() );
+                CHECK( time.value() >= t_after - 1e-12 );
+                CHECK( time.value() <= t_query + 1e-6 );
+
+                traj.at_time(time.value(), new_position, new_velocity, new_acceleration);
+                CHECK( new_velocity[dof] == doctest::Approx(v_query).epsilon(1e-6) );
+
+                // Velocities at the step boundaries (e.g. reaching the velocity limit) and at extrema within a step
+                const auto profiles = traj.get_profiles();
+                const Profile& profile = profiles[0][dof];
+                for (size_t step = 0; step < 7; ++step) {
+                    const double t_step = profile.brake.duration + ((step > 0) ? profile.t_sum[step - 1] : 0.0);
+                    const auto time_step = traj.get_first_time_at_velocity(dof, profile.v[step]);
+                    REQUIRE( time_step.has_value() );
+                    CHECK( time_step.value() <= t_step + 1e-6 );
+
+                    if (profile.j[step] != 0.0) {
+                        const double t_ext = -profile.a[step] / profile.j[step];
+                        if (0.0 < t_ext && t_ext < profile.t[step]) {
+                            const double v_ext = profile.v[step] + t_ext * (profile.a[step] + t_ext * profile.j[step] / 2);
+                            const auto time_ext = traj.get_first_time_at_velocity(dof, v_ext);
+                            REQUIRE( time_ext.has_value() );
+                            CHECK( time_ext.value() <= t_step + t_ext + 1e-6 );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("input-validation") {

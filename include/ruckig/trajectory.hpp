@@ -308,6 +308,22 @@ public:
         }
         return std::nullopt;
     }
+
+    //! Get the time that this trajectory reaches a specific velocity of a given DoF the first time
+    std::optional<double> get_first_time_at_velocity(size_t dof, double velocity, double time_after=0.0) const {
+        if (dof >= degrees_of_freedom) {
+            return std::nullopt;
+        }
+
+        double time;
+        for (size_t i = 0; i < profiles.size(); ++i) {
+            const double section_time = (i > 0) ? cumulative_times[i-1] : 0.0;
+            if (profiles[i][dof].get_first_state_at_velocity(velocity, time, time_after - section_time)) {
+                return section_time + time;
+            }
+        }
+        return std::nullopt;
+    }
 };
 
 } // namespace ruckig
