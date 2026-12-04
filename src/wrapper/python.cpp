@@ -87,7 +87,8 @@ limited by velocity, acceleration, and jerk constraints.";
             traj.at_times(times, new_positions, new_velocity, new_acceleration);
             return nb::make_tuple(new_positions, new_velocity, new_acceleration);
         }, "times"_a)
-        .def("get_first_time_at_position", &Trajectory<>::get_first_time_at_position, "dof"_a, "position"_a, "time_after"_a=0.0);
+        .def("get_first_time_at_position", &Trajectory<>::get_first_time_at_position, "dof"_a, "position"_a, "time_after"_a=0.0)
+        .def("get_first_time_at_velocity", &Trajectory<>::get_first_time_at_velocity, "dof"_a, "velocity"_a, "time_after"_a=0.0);
 
     nb::class_<InputParameter<>>(m, "InputParameter")
         .def(nb::init<size_t>(), "dofs"_a)

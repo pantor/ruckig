@@ -504,6 +504,80 @@ public:
         return false;
     }
 
+    static bool check_step_for_first_velocity(double vt, double t_start, double t, double v, double a, double j, double time_after, double& time) {
+        const double t_from = std::max(time_after - t_start, 0.0);
+        if (t_from > t) {
+            return false;
+        }
+
+        double v_from;
+        std::tie(std::ignore, v_from, std::ignore) = integrate(t_from, 0.0, v, a, j);
+        if (std::abs(v_from - vt) < v_precision) {
+            time = t_start + t_from;
+            return true;
+        }
+
+        for (const double _t: roots::solve_cubic(0.0, j/2, a, v - vt)) {
+            if (t_from < _t && _t <= t) {
+                time = t_start + _t;
+                return true;
+            }
+        }
+
+        // The velocity might only touch vt at its extremum, where the discriminant is numerically negative
+        if (j != 0.0) {
+            const double t_ext = -a / j;
+            if (t_from < t_ext && t_ext <= t) {
+                double v_ext;
+                std::tie(std::ignore, v_ext, std::ignore) = integrate(t_ext, 0.0, v, a, j);
+                if (std::abs(v_ext - vt) < v_precision) {
+                    time = t_start + t_ext;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    bool get_first_state_at_velocity(double vt, double& time, double time_after=0.0) const {
+        double t_cum = 0.0;
+
+        // Brake pre-trajectory
+        if (brake.duration > 0.0) {
+            for (size_t i = 0; i < 2; ++i) {
+                if (brake.t[i] <= 0.0) {
+                    continue;
+                }
+
+                if (check_step_for_first_velocity(vt, t_cum, brake.t[i], brake.v[i], brake.a[i], brake.j[i], time_after, time)) {
+                    return true;
+                }
+
+                t_cum += brake.t[i];
+            }
+        }
+
+        for (size_t i = 0; i < 7; ++i) {
+            if (t[i] == 0.0) {
+                continue;
+            }
+
+            if (check_step_for_first_velocity(vt, t_cum, t[i], v[i], a[i], j[i], time_after, time)) {
+                return true;
+            }
+
+            t_cum += t[i];
+        }
+
+        if (std::abs(v.back() - vt) < v_precision && t_cum >= time_after) {
+            time = t_cum;
+            return true;
+        }
+
+        return false;
+    }
+
     std::string to_string() const {
         std::string result;
         switch (direction) {

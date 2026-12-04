@@ -230,6 +230,8 @@ std::array<double, DOFs> independent_min_durations; // Time-optimal profile for 
 
 <...> at_time(double time); // Get the kinematic state of the trajectory at a given time
 void get_position_extrema(Vector<Bound>& position_extrema); // Passes information about the position extrema and their times
+std::optional<double> get_first_time_at_position(size_t dof, double position, double time_after=0.0); // Time when a DoF first reaches the given position
+std::optional<double> get_first_time_at_velocity(size_t dof, double velocity, double time_after=0.0); // Time when a DoF first reaches the given velocity
 ```
 Again, we refer to the [API documentation](https://docs.ruckig.com) for the exact signatures.
 
