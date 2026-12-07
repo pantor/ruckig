@@ -473,13 +473,13 @@ public:
 
             // Check if the final time corresponds to an extremal profile calculated in step 1
             // Use 2*eps because of numerical robustness in duration discretization
-            if (std::abs(t_profile - blocks[dof].t_min) < 2*eps) {
+            if (std::abs(traj.duration - blocks[dof].t_min) < 2*eps) {
                 p = blocks[dof].p_min;
                 continue;
-            } else if (blocks[dof].a && std::abs(t_profile - blocks[dof].a->right) < 2*eps) {
+            } else if (blocks[dof].a && std::abs(traj.duration - blocks[dof].a->right) < 2*eps) {
                 p = blocks[dof].a->profile;
                 continue;
-            } else if (blocks[dof].b && std::abs(t_profile - blocks[dof].b->right) < 2*eps) {
+            } else if (blocks[dof].b && std::abs(traj.duration - blocks[dof].b->right) < 2*eps) {
                 p = blocks[dof].b->profile;
                 continue;
             }
