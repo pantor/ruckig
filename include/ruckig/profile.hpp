@@ -435,6 +435,8 @@ public:
                 check_position_extremum((-a - D_sqrt) / j, t_sum, t, p, v, a, j, ext);
                 check_position_extremum((-a + D_sqrt) / j, t_sum, t, p, v, a, j, ext);
             }
+        } else if (a != 0.0) {
+            check_position_extremum(-v / a, t_sum, t, p, v, a, j, ext);
         }
     }
 
