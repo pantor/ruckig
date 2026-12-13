@@ -140,6 +140,10 @@ public:
         }
 
         const auto result = client.post(params, throw_error);
+        if (result.is_null()) {
+            // post() already reported the failed request; indexing a null json would throw type_error
+            return Result::Error;
+        }
 
         was_interrupted = false;
         traj.degrees_of_freedom = input.degrees_of_freedom;
