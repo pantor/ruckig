@@ -476,28 +476,48 @@ public:
     bool get_first_state_at_position(double pt, double& time, double time_after=0.0) const {
         double t_cum = 0.0;
 
-        for (size_t i = 0; i < 7; ++i) {
-            if (t[i] == 0.0) {
-                continue;
-            }
-
-            if (std::abs(p[i] - pt) < DBL_EPSILON && t_cum >= time_after) {
+        const auto check_step = [&](double duration, double position, double velocity, double acceleration, double jerk) {
+            if (std::abs(position - pt) < DBL_EPSILON && t_cum >= time_after) {
                 time = t_cum;
                 return true;
             }
 
-            for (const double _t: roots::solve_cubic(j[i]/6, a[i]/2, v[i], p[i] - pt)) {
-                if (0 < _t && time_after - t_cum <= _t && _t <= t[i]) {
-                    time = _t + t_cum;
+            for (const double step_time: roots::solve_cubic(jerk/6, acceleration/2, velocity, position - pt)) {
+                if (0 < step_time && time_after - t_cum <= step_time && step_time <= duration) {
+                    time = step_time + t_cum;
                     return true;
                 }
             }
+            return false;
+        };
 
-            t_cum += t[i];
+        if (brake.duration > 0.0) {
+            for (size_t index = 0; index < brake.t.size(); ++index) {
+                if (brake.t[index] <= 0.0) {
+                    continue;
+                }
+
+                if (check_step(brake.t[index], brake.p[index], brake.v[index], brake.a[index], brake.j[index])) {
+                    return true;
+                }
+                t_cum += brake.t[index];
+            }
         }
 
-        if ((t[6] > 0.0 || t_sum.back() == 0.0) && std::abs(pf - pt) < 1e-9 && t_sum.back() >= time_after) {
-            time = t_sum.back();
+        for (size_t index = 0; index < t.size(); ++index) {
+            if (t[index] == 0.0) {
+                continue;
+            }
+
+            if (check_step(t[index], p[index], v[index], a[index], j[index])) {
+                return true;
+            }
+            t_cum += t[index];
+        }
+
+        const double duration = brake.duration + t_sum.back();
+        if ((t[6] > 0.0 || t_sum.back() == 0.0) && std::abs(pf - pt) < 1e-9 && duration >= time_after) {
+            time = duration;
             return true;
         }
 
