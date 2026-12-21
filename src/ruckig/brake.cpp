@@ -37,15 +37,18 @@ void BrakeProfile::acceleration_brake(double v0, double a0, double vMax, double 
 
 void BrakeProfile::velocity_brake(double v0, double a0, double vMax, double vMin, double, double aMin, double jMax) {
     j[0] = -jMax;
-    const double t_to_a_min = (a0 - aMin)/jMax;
-    const double t_to_v_max = a0/jMax + std::sqrt(a0*a0 + 2 * jMax * (v0 - vMax)) / std::abs(jMax);
-    const double t_to_v_min = a0/jMax + std::sqrt(a0*a0 / 2 + jMax * (v0 - vMin)) / std::abs(jMax);
+    const double a0_sq = a0 * a0;
+    const double a0_over_j = a0 / jMax;
+    const double abs_j = std::abs(jMax);
+    const double t_to_a_min = (a0 - aMin) / jMax;
+    const double t_to_v_max = a0_over_j + std::sqrt(a0_sq + 2 * jMax * (v0 - vMax)) / abs_j;
+    const double t_to_v_min = a0_over_j + std::sqrt(a0_sq * 0.5 + jMax * (v0 - vMin)) / abs_j;
     const double t_min_to_v_max = std::min(t_to_v_max, t_to_v_min);
 
     if (t_to_a_min < t_min_to_v_max) {
         const double v_at_a_min = v_at_t(v0, a0, -jMax, t_to_a_min);
-        const double t_to_v_max_with_constant = -(v_at_a_min - vMax)/aMin;
-        const double t_to_v_min_with_constant = aMin/(2*jMax) - (v_at_a_min - vMin)/aMin;
+        const double t_to_v_max_with_constant = -(v_at_a_min - vMax) / aMin;
+        const double t_to_v_min_with_constant = aMin / (2 * jMax) - (v_at_a_min - vMin) / aMin;
 
         t[0] = std::max(t_to_a_min - eps, 0.0);
         t[1] = std::max(std::min(t_to_v_max_with_constant, t_to_v_min_with_constant), 0.0);

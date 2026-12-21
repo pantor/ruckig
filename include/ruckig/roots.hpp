@@ -1,9 +1,12 @@
 #pragma once
 
-#include <array>
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <utility>
 
 
 namespace ruckig {
@@ -29,7 +32,19 @@ protected:
 public:
     // Sort when accessing the elements
     const iterator begin() {
-        std::sort(data.begin(), data.begin() + size);
+        if constexpr (N <= 8) {
+            for (size_t i = 1; i < size; ++i) {
+                T key = data[i];
+                size_t j = i;
+                while (j > 0 && key < data[j - 1]) {
+                    data[j] = data[j - 1];
+                    --j;
+                }
+                data[j] = key;
+            }
+        } else {
+            std::sort(data.begin(), data.begin() + size);
+        }
         return data.begin();
     }
 
@@ -54,6 +69,85 @@ public:
         }
     }
 };
+
+
+namespace detail {
+
+// Fast IEEE-754 cube root: exponent/mantissa split + degree-5 Chebyshev minimax
+// polynomial on [1, 2] (~20 bits) + 1 Halley iteration (<= 3 ULP).
+inline double cbrt_fast(double x) {
+    if (x == 0.0) {
+        return x;
+    }
+    uint64_t bits;
+    std::memcpy(&bits, &x, sizeof(bits));
+    const uint64_t sign = bits & 0x8000000000000000ULL;
+    const uint64_t abs_bits = bits & 0x7fffffffffffffffULL;
+    const uint64_t exp_biased = abs_bits >> 52;
+    if (exp_biased == 0 || exp_biased >= 0x7fdULL) {
+        return std::cbrt(x);
+    }
+
+    const uint64_t m_bits = (abs_bits & 0x000fffffffffffffULL) | 0x3ff0000000000000ULL;
+    double m;
+    std::memcpy(&m, &m_bits, sizeof(m));
+
+    const uint64_t e_shift = exp_biased + 2046ULL;
+    const uint64_t q_biased = e_shift / 3ULL;
+    const uint64_t rem = e_shift - q_biased * 3ULL;
+
+    const uint64_t pow2q_bits = (q_biased << 52) | sign;
+    double pow2q;
+    std::memcpy(&pow2q, &pow2q_bits, sizeof(pow2q));
+
+    constexpr double cbrt2[3] = {
+        1.0,
+        1.25992104989487316476721060727822835,
+        1.58740105196819947475170563927230826
+    };
+    constexpr double c0 = 0.4751469362387697;
+    constexpr double c1 = 0.8317431442484484;
+    constexpr double c2 = -0.4602977267704075;
+    constexpr double c3 = 0.19665479701418503;
+    constexpr double c4 = -0.04831832068187337;
+    constexpr double c5 = 0.00507295332530768;
+
+    const double p = ((((c5 * m + c4) * m + c3) * m + c2) * m + c1) * m + c0;
+    const double y = p * (pow2q * cbrt2[rem]);
+    const double y3 = y * y * y;
+    return y * ((y3 + 2.0 * x) / (2.0 * y3 + x));
+}
+
+// Compute (cos(acos(t) / 3), sin(acos(t) / 3)) for t in [-1, 1] without libm
+// trigonometric calls: degree-6 Chebyshev minimax + 1 cancellation-free Halley
+// step on h(d) = d^2 * (2d + 3) - (1 + t)/2 = 0 (<= 3 ULP on [-1, 1]).
+inline std::pair<double, double> cos_sin_third_acos(double t) {
+    const double u2 = std::max(0.5 * (1.0 + t), 0.0);
+    const double u = std::sqrt(u2);
+
+    constexpr double g0 = 0.5773501270742957;
+    constexpr double g1 = -0.11109707089404557;
+    constexpr double g2 = 0.053224363323506496;
+    constexpr double g3 = -0.03139860642703865;
+    constexpr double g4 = 0.01783341064318996;
+    constexpr double g5 = -0.007435605226763626;
+    constexpr double g6 = 0.0015234612046947458;
+
+    const double p = (((((g6 * u + g5) * u + g4) * u + g3) * u + g2) * u + g1) * u + g0;
+    double d = u * p;
+    const double h = d * d * (2.0 * d + 3.0) - u2;
+    const double hp = 6.0 * d * (d + 1.0);
+    const double denom = hp * hp - 3.0 * h * (2.0 * d + 1.0);
+    if (denom > 0.0) {
+        d -= (h * hp) / denom;
+    }
+
+    const double ct = 0.5 + d;
+    const double st = std::sqrt(std::max((1.0 - t) * (1.0 + ct), 0.0)) / (2.0 * ct + 1.0);
+    return {ct, st};
+}
+
+} // namespace detail
 
 
 //! Calculate all roots of a*x^3 + b*x^2 + c*x + d = 0
@@ -108,30 +202,16 @@ inline PositiveSet<double, 3> solve_cubic(double a, double b, double c, double d
             const double uuu = -halfq + y;
             const double vvv = -halfq - y;
             const double www = std::abs(uuu) > std::abs(vvv) ? uuu : vvv;
-            const double w = std::cbrt(www);
+            const double w = detail::cbrt_fast(www);
             roots.insert(w - p / (3 * w) - bover3a);
         } else if (yy < -DBL_EPSILON) {
             // Sqrt is negative: three real solutions
-            const double x = -halfq;
-            const double y = std::sqrt(-yy);
-            double theta;
-            double r;
-
-            // Convert to polar form
-            if (std::abs(x) > DBL_EPSILON) {
-                theta = (x > 0.0) ? std::atan(y / x) : (std::atan(y / x) + M_PI);
-                r = std::sqrt(x * x - yy);
-            } else {
-                // Vertical line
-                theta = M_PI / 2;
-                r = y;
-            }
-            // Calculate cube root
-            theta /= 3;
-            r = 2 * std::cbrt(r);
-            // Convert to complex coordinate
-            const double ux = std::cos(theta) * r;
-            const double uyi = std::sin(theta) * r;
+            const double r_half = std::sqrt(-p / 3.0);
+            const double r = 2.0 * r_half;
+            const double t = std::min(std::max(-halfq / (r_half * r_half * r_half), -1.0), 1.0);
+            const auto [ct, st] = detail::cos_sin_third_acos(t);
+            const double ux = ct * r;
+            const double uyi = st * r;
 
             roots.insert(ux - bover3a);
             roots.insert(ux * cos120 - uyi * sin120 - bover3a);
@@ -139,7 +219,7 @@ inline PositiveSet<double, 3> solve_cubic(double a, double b, double c, double d
         } else {
             // Sqrt is zero: two real solutions
             const double www = -halfq;
-            const double w = 2 * std::cbrt(www);
+            const double w = 2 * detail::cbrt_fast(www);
 
             roots.insert(w - bover3a);
             roots.insert(w * cos120 - bover3a);
@@ -167,16 +247,16 @@ inline int solve_resolvent(std::array<double, 3>& x, double a, double b, double 
         const double t = std::min(std::max(r / (q * qsqrt), -1.0), 1.0);
         q = -2 * qsqrt;
 
-        const double theta = std::acos(t) / 3;
-        const double ux = std::cos(theta) * q;
-        const double uyi = std::sin(theta) * q;
+        const auto [ct, st] = detail::cos_sin_third_acos(t);
+        const double ux = ct * q;
+        const double uyi = st * q;
         x[0] = ux - a;
         x[1] = ux * cos120 - uyi * sin120 - a;
         x[2] = ux * cos120 + uyi * sin120 - a;
         return 3;
 
     } else {
-        double A = -std::cbrt(std::abs(r) + std::sqrt(r2 - q3));
+        double A = -detail::cbrt_fast(std::abs(r) + std::sqrt(r2 - q3));
         if (r < 0.0) {
             A = -A;
         }
@@ -184,7 +264,7 @@ inline int solve_resolvent(std::array<double, 3>& x, double a, double b, double 
 
         x[0] = (A + B) - a;
         x[1] = -(A + B) / 2 - a;
-        x[2] = std::sqrt(3) * (A - B) / 2;
+        x[2] = sin120 * (A - B);
         if (std::abs(x[2]) < DBL_EPSILON) {
             x[2] = x[1];
             return 2;
@@ -215,7 +295,7 @@ inline PositiveSet<double, 4> solve_quart_monic(double a, double b, double c, do
 
         if (std::abs(a) < DBL_EPSILON && std::abs(b) < DBL_EPSILON) {
             roots.insert(0.0);
-            roots.insert(-std::cbrt(c));
+            roots.insert(-detail::cbrt_fast(c));
             return roots;
         }
     }
@@ -255,8 +335,9 @@ inline PositiveSet<double, 4> solve_quart_monic(double a, double b, double c, do
         const double sqrtD = std::sqrt(D);
         q1 = (y + sqrtD) / 2;
         q2 = (y - sqrtD) / 2;
-        p1 = (a * q1 - c) / (q1 - q2);
-        p2 = (c - a * q2) / (q1 - q2);
+        const double inv_dq = 1.0 / (q1 - q2);
+        p1 = (a * q1 - c) * inv_dq;
+        p2 = (c - a * q2) * inv_dq;
     }
 
     constexpr double eps {16 * DBL_EPSILON};
@@ -291,27 +372,15 @@ inline PositiveSet<double, 4> solve_quart_monic(const std::array<double, 4>& pol
 //! Evaluate a polynomial of order N at x
 template<size_t N>
 inline double poly_eval(const std::array<double, N>& p, double x) {
-    double retVal = 0.0;
     if constexpr (N == 0) {
+        return 0.0;
+    } else {
+        double retVal = p[0];
+        for (size_t i = 1; i < N; ++i) {
+            retVal = retVal * x + p[i];
+        }
         return retVal;
     }
-
-    if (std::abs(x) < DBL_EPSILON) {
-        retVal = p[N - 1];
-    } else if (x == 1.0) {
-        for (int i = N - 1; i >= 0; i--) {
-            retVal += p[i];
-        }
-    } else {
-        double xn = 1.0;
-
-        for (int i = N - 1; i >= 0; i--) {
-            retVal += p[i] * xn;
-            xn *= x;
-        }
-    }
-
-    return retVal;
 }
 
 // Calculate the derivative poly coefficients of a given poly

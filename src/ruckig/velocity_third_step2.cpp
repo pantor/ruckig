@@ -14,19 +14,22 @@ VelocityThirdOrderStep2::VelocityThirdOrderStep2(double tf, double v0, double a0
 bool VelocityThirdOrderStep2::time_acc0(Profile& profile, double aMax, double aMin, double jMax) {
     // UD Solution 1/2
     {
-        const double h1 = std::sqrt((-ad*ad + 2*jMax*((a0 + af)*tf - 2*vd))/(jMax*jMax) + tf*tf);
+        const double rad = (-ad*ad + 2*jMax*((a0 + af)*tf - 2*vd))/(jMax*jMax) + tf*tf;
+        if (rad >= 0.0) {
+            const double h1 = std::sqrt(rad);
 
-        profile.t[0] = ad/(2*jMax) + (tf - h1)/2;
-        profile.t[1] = h1;
-        profile.t[2] = tf - (profile.t[0] + h1);
-        profile.t[3] = 0;
-        profile.t[4] = 0;
-        profile.t[5] = 0;
-        profile.t[6] = 0;
+            profile.t[0] = ad/(2*jMax) + (tf - h1)/2;
+            profile.t[1] = h1;
+            profile.t[2] = tf - (profile.t[0] + h1);
+            profile.t[3] = 0;
+            profile.t[4] = 0;
+            profile.t[5] = 0;
+            profile.t[6] = 0;
 
-        if (profile.check_for_velocity_with_timing<ControlSigns::UDDU, ReachedLimits::ACC0>(tf, jMax, aMax, aMin)) {
-            profile.pf = profile.p.back();
-            return true;
+            if (profile.check_for_velocity_with_timing<ControlSigns::UDDU, ReachedLimits::ACC0>(tf, jMax, aMax, aMin)) {
+                profile.pf = profile.p.back();
+                return true;
+            }
         }
     }
 

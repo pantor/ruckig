@@ -346,30 +346,35 @@ bool PositionThirdOrderStep2::time_vel(Profile& profile, double vMax, double vMi
             return profile.check_with_timing<ControlSigns::UDDU, ReachedLimits::VEL>(tf, jMax, vMax, vMin, aMax, aMin);
         };
 
+        double val_current = roots::poly_eval(polynom, tz_current);
+
         for (double tz: d_extremas) {
             if (tz >= tz_max) {
                 continue;
             }
 
             const double orig = roots::poly_eval(deriv, tz);
+            double dderiv_tz = roots::poly_eval(dderiv, tz);
             if (std::abs(orig) > roots::tolerance) {
-                tz -= orig / roots::poly_eval(dderiv, tz);
+                tz -= orig / dderiv_tz;
+                dderiv_tz = roots::poly_eval(dderiv, tz);
             }
 
             const double val_new = roots::poly_eval(polynom, tz);
-            if (std::abs(val_new) < 64 * std::abs(roots::poly_eval(dderiv, tz)) * roots::tolerance) {
+            if (std::abs(val_new) < 64 * std::abs(dderiv_tz) * roots::tolerance) {
                 if (check_root(tz)) {
                     return true;
                 }
-            } else if (roots::poly_eval(polynom, tz_current) * val_new < 0) {
+            } else if (val_current * val_new < 0) {
                 if (check_root(roots::shrink_interval(polynom, tz_current, tz))) {
                     return true;
                 }
             }
             tz_current = tz;
+            val_current = val_new;
         }
         const double val_max = roots::poly_eval(polynom, tz_max);
-        if (roots::poly_eval(polynom, tz_current) * val_max < 0) {
+        if (val_current * val_max < 0) {
             if (check_root(roots::shrink_interval(polynom, tz_current, tz_max))) {
                 return true;
             }
@@ -402,6 +407,8 @@ bool PositionThirdOrderStep2::time_vel(Profile& profile, double vMax, double vMi
         std::array<double, 5> dderiv = roots::poly_monic_derivative(deriv);
 
         double dd_tz_current {tz_min};
+        double dd_deriv_current = roots::poly_eval(deriv, dd_tz_current);
+        const auto dd_dderiv = roots::poly_derivative(dderiv);
         roots::Set<std::pair<double, double>, 6> dd_tz_intervals;
 
         auto dd_extremas = roots::solve_quart_monic(dderiv[1], dderiv[2], dderiv[3], dderiv[4]);
@@ -412,15 +419,17 @@ bool PositionThirdOrderStep2::time_vel(Profile& profile, double vMax, double vMi
 
             const double orig = roots::poly_eval(dderiv, tz);
             if (std::abs(orig) > roots::tolerance) {
-                tz -= orig / roots::poly_eval(roots::poly_derivative(dderiv), tz);
+                tz -= orig / roots::poly_eval(dd_dderiv, tz);
             }
 
-            if (roots::poly_eval(deriv, dd_tz_current) * roots::poly_eval(deriv, tz) < 0) {
+            const double dd_deriv_new = roots::poly_eval(deriv, tz);
+            if (dd_deriv_current * dd_deriv_new < 0) {
                 dd_tz_intervals.insert({dd_tz_current, tz});
             }
             dd_tz_current = tz;
+            dd_deriv_current = dd_deriv_new;
         }
-        if (roots::poly_eval(deriv, dd_tz_current) * roots::poly_eval(deriv, tz_max) < 0) {
+        if (dd_deriv_current * roots::poly_eval(deriv, tz_max) < 0) {
             dd_tz_intervals.insert({dd_tz_current, tz_max});
         }
 
@@ -457,6 +466,7 @@ bool PositionThirdOrderStep2::time_vel(Profile& profile, double vMax, double vMi
             return profile.check_with_timing<ControlSigns::UDUD, ReachedLimits::VEL>(tf, jMax, vMax, vMin, aMax, aMin);
         };
 
+        double p_val_current = roots::poly_eval(polynom, tz_current);
         for (auto interval: dd_tz_intervals) {
             const double tz = roots::shrink_interval(deriv, interval.first, interval.second);
 
@@ -470,14 +480,15 @@ bool PositionThirdOrderStep2::time_vel(Profile& profile, double vMax, double vMi
                     return true;
                 }
 
-            } else if (roots::poly_eval(polynom, tz_current) * p_val < 0) {
+            } else if (p_val_current * p_val < 0) {
                 if (check_root(roots::shrink_interval(polynom, tz_current, tz))) {
                     return true;
                 }
             }
             tz_current = tz;
+            p_val_current = p_val;
         }
-        if (roots::poly_eval(polynom, tz_current) * roots::poly_eval(polynom, tz_max) < 0) {
+        if (p_val_current * roots::poly_eval(polynom, tz_max) < 0) {
             if (check_root(roots::shrink_interval(polynom, tz_current, tz_max))) {
                 return true;
             }
