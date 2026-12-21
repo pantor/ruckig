@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 
 #include <deque>
+#include <limits>
 #include <random>
 #include <optional>
 #include "randomizer.hpp"
@@ -296,6 +297,72 @@ TEST_CASE("trajectory") {
     CHECK( independent_min_durations[0] == doctest::Approx(output.trajectory.get_duration()) );
     CHECK( independent_min_durations[1] == doctest::Approx(0.0) );
     CHECK( independent_min_durations[2] == doctest::Approx(0.0) );
+}
+
+TEST_CASE("first-time-at-position-brake") {
+    struct BrakeCase {
+        double velocity;
+        double acceleration;
+        double max_velocity;
+        double max_jerk;
+        bool two_steps;
+    };
+    const std::array<BrakeCase, 3> cases {{
+        {0.0, 2.0, 4.0, 2.0, false},
+        {3.0, 0.0, 1.0, 2.0, true},
+        {3.0, 0.0, 1.0, std::numeric_limits<double>::infinity(), false},
+    }};
+    for (const double direction: {-1.0, 1.0}) {
+        for (const auto& brake_case: cases) {
+            CAPTURE(direction);
+            CAPTURE(brake_case.max_jerk);
+            CAPTURE(brake_case.two_steps);
+            Ruckig<1> ruckig;
+            InputParameter<1> input;
+            input.current_position = {0.0};
+            input.current_velocity = {brake_case.velocity * direction};
+            input.current_acceleration = {brake_case.acceleration * direction};
+            input.target_position = {10.0 * direction};
+            input.target_velocity = {0.25 * direction};
+            input.target_acceleration = {0.0};
+            input.max_velocity = {brake_case.max_velocity};
+            input.max_acceleration = {1.0};
+            input.max_jerk = {brake_case.max_jerk};
+
+            Trajectory<1> trajectory;
+            REQUIRE(ruckig.calculate(input, trajectory) == Result::Working);
+            const auto profile = trajectory.get_profiles()[0][0];
+            REQUIRE(profile.brake.duration > 0.0);
+            CHECK((profile.brake.t[1] > 0.0) == brake_case.two_steps);
+
+            for (const double query_time: {
+                    0.0,
+                    profile.brake.t[0] / 2.0,
+                    profile.brake.t[0] + profile.brake.t[1] / 2.0,
+                    profile.brake.duration,
+                    profile.brake.duration + profile.t_sum.back() / 2.0,
+                    trajectory.get_duration()}) {
+                CAPTURE(query_time);
+                double position, velocity, acceleration;
+                trajectory.at_time(query_time, position, velocity, acceleration);
+                const auto first_time = trajectory.get_first_time_at_position(0, position);
+                CHECK(first_time.has_value());
+                if (first_time) {
+                    CHECK(*first_time == doctest::Approx(query_time).epsilon(1e-9));
+                }
+
+                const auto after = trajectory.get_first_time_at_position(
+                    0, position, std::max(0.0, query_time - 1e-7));
+                CHECK(after.has_value());
+                if (after) {
+                    CHECK(*after == doctest::Approx(query_time).epsilon(1e-9));
+                }
+                if (query_time < trajectory.get_duration()) {
+                    CHECK_FALSE(trajectory.get_first_time_at_position(0, position, query_time + 1e-5));
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("input-validation") {
