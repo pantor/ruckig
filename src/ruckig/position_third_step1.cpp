@@ -140,6 +140,46 @@ void PositionThirdOrderStep1::time_all_none_acc0_acc1(ProfileIter& profile, doub
     polynom_none[2] = 4*(a0_p3 - af_p3 + 3*jMax*(af*vf - a0*v0))/(3*jMax*jMax_jMax) - 4*pd/jMax;
     polynom_none[3] = -h2_h2/jMax_jMax;
 
+    auto check_none = [&](roots::PositiveSet<double, 4>& roots_none) -> bool {
+        for (double t: roots_none) {
+            if (t < t_min_none || t > t_max_none) {
+                continue;
+            }
+
+            // Single Newton-step (regarding pd)
+            if (t > DBL_EPSILON) {
+                const double h1 = jMax*t*t;
+                const double orig = -h2_h2/(4*jMax*t) + h2_none*(af/jMax + t) + (4*a0_p3 + 2*af_p3 - 6*a0_a0*(af + 2*jMax*t) + 12*(af - a0)*jMax*v0 + 3*jMax_jMax*(-4*pd + (h1 + 8*v0)*t))/(12*jMax_jMax);
+                const double deriv = h2_none + 2*v0 - a0_a0/jMax + h2_h2/(4*h1) + (3*h1)/4;
+
+                t -= orig / deriv;
+            }
+
+            const double h0 = h2_none/(2*jMax*t);
+            profile->t[0] = h0 + t/2 - a0/jMax;
+            profile->t[1] = 0;
+            profile->t[2] = t;
+            profile->t[3] = 0;
+            profile->t[4] = 0;
+            profile->t[5] = 0;
+            profile->t[6] = -h0 + t/2 + af/jMax;
+
+            if (profile->check<ControlSigns::UDDU, ReachedLimits::NONE>(jMax, vMax, vMin, aMax, aMin)) {
+                add_profile(profile);
+                if (return_after_found) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    if (return_after_found) {
+        auto roots_none = roots::solve_quart_monic(polynom_none);
+        if (check_none(roots_none)) {
+            return;
+        }
+    }
 
     // ACC0
     const double h3_acc0 = (a0_a0 - af_af)/(2*aMax*jMax) + (vf - v0)/aMax;
@@ -155,6 +195,45 @@ void PositionThirdOrderStep1::time_all_none_acc0_acc1(ProfileIter& profile, doub
     polynom_acc0[2] = 0;
     polynom_acc0[3] = h0_acc0/(12*jMax_jMax*jMax_jMax);
 
+    auto check_acc0 = [&](roots::PositiveSet<double, 4>& roots_acc0) -> bool {
+        for (double t: roots_acc0) {
+            if (t < t_min_acc0 || t > t_max_acc0) {
+                continue;
+            }
+
+            // Single Newton step (regarding pd)
+            if (t > DBL_EPSILON) {
+                const double h1 = jMax*t;
+                const double orig = h0_acc0/(12*jMax_jMax*t) + t*(h2_acc0 + h1*(h1 - 2*aMax));
+                const double deriv = 2*(h2_acc0 + h1*(2*h1 - 3*aMax));
+
+                t -= orig / deriv;
+            }
+
+            profile->t[0] = (-a0 + aMax)/jMax;
+            profile->t[1] = h3_acc0 - 2*t + jMax/aMax*t*t;
+            profile->t[2] = t;
+            profile->t[3] = 0;
+            profile->t[4] = 0;
+            profile->t[5] = 0;
+            profile->t[6] = (af - aMax)/jMax + t;
+
+            if (profile->check<ControlSigns::UDDU, ReachedLimits::ACC0>(jMax, vMax, vMin, aMax, aMin)) {
+                add_profile(profile);
+                if (return_after_found) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    if (return_after_found) {
+        auto roots_acc0 = roots::solve_quart_monic(polynom_acc0);
+        if (check_acc0(roots_acc0)) {
+            return;
+        }
+    }
 
     // ACC1
     const double h3_acc1 = -(a0_a0 + af_af)/(2*jMax*aMin) + aMin/jMax + (vf - v0)/aMin;
@@ -170,91 +249,19 @@ void PositionThirdOrderStep1::time_all_none_acc0_acc1(ProfileIter& profile, doub
     polynom_acc1[2] = 2*(a0 - aMin)*h2_acc1/(jMax_jMax*jMax);
     polynom_acc1[3] = h0_acc1/(jMax_jMax*jMax_jMax);
 
-
-    auto roots_none = roots::solve_quart_monic(polynom_none);
-    auto roots_acc0 = roots::solve_quart_monic(polynom_acc0);
-    auto roots_acc1 = roots::solve_quart_monic(polynom_acc1);
-
-    for (double t: roots_none) {
-        if (t < t_min_none || t > t_max_none) {
-            continue;
-        }
-
-        // Single Newton-step (regarding pd)
-        if (t > DBL_EPSILON) {
-            const double h1 = jMax*t*t;
-            const double orig = -h2_h2/(4*jMax*t) + h2_none*(af/jMax + t) + (4*a0_p3 + 2*af_p3 - 6*a0_a0*(af + 2*jMax*t) + 12*(af - a0)*jMax*v0 + 3*jMax_jMax*(-4*pd + (h1 + 8*v0)*t))/(12*jMax_jMax);
-            const double deriv = h2_none + 2*v0 - a0_a0/jMax + h2_h2/(4*h1) + (3*h1)/4;
-
-            t -= orig / deriv;
-        }
-
-        const double h0 = h2_none/(2*jMax*t);
-        profile->t[0] = h0 + t/2 - a0/jMax;
-        profile->t[1] = 0;
-        profile->t[2] = t;
-        profile->t[3] = 0;
-        profile->t[4] = 0;
-        profile->t[5] = 0;
-        profile->t[6] = -h0 + t/2 + af/jMax;
-
-        if (profile->check<ControlSigns::UDDU, ReachedLimits::NONE>(jMax, vMax, vMin, aMax, aMin)) {
-            add_profile(profile);
-            if (return_after_found) {
-                return;
+    auto check_acc1 = [&](roots::PositiveSet<double, 4>& roots_acc1) {
+        for (double t: roots_acc1) {
+            if (t < t_min_acc1 || t > t_max_acc1) {
+                continue;
             }
-        }
-    }
 
-    for (double t: roots_acc0) {
-        if (t < t_min_acc0 || t > t_max_acc0) {
-            continue;
-        }
-
-        // Single Newton step (regarding pd)
-        if (t > DBL_EPSILON) {
-            const double h1 = jMax*t;
-            const double orig = h0_acc0/(12*jMax_jMax*t) + t*(h2_acc0 + h1*(h1 - 2*aMax));
-            const double deriv = 2*(h2_acc0 + h1*(2*h1 - 3*aMax));
-
-            t -= orig / deriv;
-        }
-
-        profile->t[0] = (-a0 + aMax)/jMax;
-        profile->t[1] = h3_acc0 - 2*t + jMax/aMax*t*t;
-        profile->t[2] = t;
-        profile->t[3] = 0;
-        profile->t[4] = 0;
-        profile->t[5] = 0;
-        profile->t[6] = (af - aMax)/jMax + t;
-
-        if (profile->check<ControlSigns::UDDU, ReachedLimits::ACC0>(jMax, vMax, vMin, aMax, aMin)) {
-            add_profile(profile);
-            if (return_after_found) {
-                return;
-            }
-        }
-    }
-
-    for (double t: roots_acc1) {
-        if (t < t_min_acc1 || t > t_max_acc1) {
-            continue;
-        }
-
-        // Double Newton step (regarding pd)
-        if (t > DBL_EPSILON) {
-            const double h5 = a0_p3 + 2*jMax*a0*v0;
-            double h1 = jMax*t;
-            double orig = -(h0_acc1/2 + h1*(h5 + a0*(aMin - 2*h1)*(aMin - h1) + a0_a0*(5*h1/2 - 2*aMin) + aMin*aMin*h1/2 + jMax*(h1/2 - aMin)*(h1*t + 2*v0)))/jMax;
-            double deriv = (aMin - a0 - h1)*(h2_acc1 + h1*(4*a0 - aMin + 2*h1));
-            t -= std::min(orig / deriv, t);
-
-            h1 = jMax*t;
-            orig = -(h0_acc1/2 + h1*(h5 + a0*(aMin - 2*h1)*(aMin - h1) + a0_a0*(5*h1/2 - 2*aMin) + aMin*aMin*h1/2 + jMax*(h1/2 - aMin)*(h1*t + 2*v0)))/jMax;
-
-            if (std::abs(orig) > 1e-9) {
-                deriv = (aMin - a0 - h1)*(h2_acc1 + h1*(4*a0 - aMin + 2*h1));
-                t -= orig / deriv;
+            // Double Newton step (regarding pd)
+            if (t > DBL_EPSILON) {
+                const double h5 = a0_p3 + 2*jMax*a0*v0;
+                double h1 = jMax*t;
+                double orig = -(h0_acc1/2 + h1*(h5 + a0*(aMin - 2*h1)*(aMin - h1) + a0_a0*(5*h1/2 - 2*aMin) + aMin*aMin*h1/2 + jMax*(h1/2 - aMin)*(h1*t + 2*v0)))/jMax;
+                double deriv = (aMin - a0 - h1)*(h2_acc1 + h1*(4*a0 - aMin + 2*h1));
+                t -= std::min(orig / deriv, t);
 
                 h1 = jMax*t;
                 orig = -(h0_acc1/2 + h1*(h5 + a0*(aMin - 2*h1)*(aMin - h1) + a0_a0*(5*h1/2 - 2*aMin) + aMin*aMin*h1/2 + jMax*(h1/2 - aMin)*(h1*t + 2*v0)))/jMax;
@@ -262,25 +269,47 @@ void PositionThirdOrderStep1::time_all_none_acc0_acc1(ProfileIter& profile, doub
                 if (std::abs(orig) > 1e-9) {
                     deriv = (aMin - a0 - h1)*(h2_acc1 + h1*(4*a0 - aMin + 2*h1));
                     t -= orig / deriv;
+
+                    h1 = jMax*t;
+                    orig = -(h0_acc1/2 + h1*(h5 + a0*(aMin - 2*h1)*(aMin - h1) + a0_a0*(5*h1/2 - 2*aMin) + aMin*aMin*h1/2 + jMax*(h1/2 - aMin)*(h1*t + 2*v0)))/jMax;
+
+                    if (std::abs(orig) > 1e-9) {
+                        deriv = (aMin - a0 - h1)*(h2_acc1 + h1*(4*a0 - aMin + 2*h1));
+                        t -= orig / deriv;
+                    }
+                }
+            }
+
+            profile->t[0] = t;
+            profile->t[1] = 0;
+            profile->t[2] = (a0 - aMin)/jMax + t;
+            profile->t[3] = 0;
+            profile->t[4] = 0;
+            profile->t[5] = h3_acc1 - (2*a0 + jMax*t)*t/aMin;
+            profile->t[6] = (af - aMin)/jMax;
+
+            if (profile->check<ControlSigns::UDDU, ReachedLimits::ACC1, true>(jMax, vMax, vMin, aMax, aMin)) {
+                add_profile(profile);
+                if (return_after_found) {
+                    return;
                 }
             }
         }
+    };
 
-        profile->t[0] = t;
-        profile->t[1] = 0;
-        profile->t[2] = (a0 - aMin)/jMax + t;
-        profile->t[3] = 0;
-        profile->t[4] = 0;
-        profile->t[5] = h3_acc1 - (2*a0 + jMax*t)*t/aMin;
-        profile->t[6] = (af - aMin)/jMax;
-
-        if (profile->check<ControlSigns::UDDU, ReachedLimits::ACC1, true>(jMax, vMax, vMin, aMax, aMin)) {
-            add_profile(profile);
-            if (return_after_found) {
-                return;
-            }
-        }
+    if (return_after_found) {
+        auto roots_acc1 = roots::solve_quart_monic(polynom_acc1);
+        check_acc1(roots_acc1);
+        return;
     }
+
+    auto roots_none = roots::solve_quart_monic(polynom_none);
+    auto roots_acc0 = roots::solve_quart_monic(polynom_acc0);
+    auto roots_acc1 = roots::solve_quart_monic(polynom_acc1);
+
+    check_none(roots_none);
+    check_acc0(roots_acc0);
+    check_acc1(roots_acc1);
 }
 
 
