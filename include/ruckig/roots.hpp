@@ -74,7 +74,7 @@ public:
 namespace detail {
 
 // Fast IEEE-754 cube root: exponent/mantissa split + degree-5 Chebyshev minimax
-// polynomial on [1, 2] (~20 bits) + 1 Halley iteration (~0.5-1 ULP).
+// polynomial on [1, 2] (~20 bits) + 1 Halley iteration (<= 3 ULP).
 inline double cbrt_fast(double x) {
     if (x == 0.0) {
         return x;
@@ -115,12 +115,12 @@ inline double cbrt_fast(double x) {
     const double p = ((((c5 * m + c4) * m + c3) * m + c2) * m + c1) * m + c0;
     const double y = p * (pow2q * cbrt2[rem]);
     const double y3 = y * y * y;
-    return y * (y3 + 2.0 * x) / (2.0 * y3 + x);
+    return y * ((y3 + 2.0 * x) / (2.0 * y3 + x));
 }
 
 // Compute (cos(acos(t) / 3), sin(acos(t) / 3)) for t in [-1, 1] without libm
 // trigonometric calls: degree-6 Chebyshev minimax + 1 cancellation-free Halley
-// step on h(d) = d^2 * (2d + 3) - (1 + t)/2 = 0 (<= 1 ULP on [-1, 1]).
+// step on h(d) = d^2 * (2d + 3) - (1 + t)/2 = 0 (<= 3 ULP on [-1, 1]).
 inline std::pair<double, double> cos_sin_third_acos(double t) {
     const double u2 = std::max(0.5 * (1.0 + t), 0.0);
     const double u = std::sqrt(u2);
@@ -143,7 +143,7 @@ inline std::pair<double, double> cos_sin_third_acos(double t) {
     }
 
     const double ct = 0.5 + d;
-    const double st = std::sqrt(std::max((0.5 - d) * (1.5 + d), 0.0));
+    const double st = std::sqrt(std::max((1.0 - t) * (1.0 + ct), 0.0)) / (2.0 * ct + 1.0);
     return {ct, st};
 }
 
